@@ -683,6 +683,7 @@ function vOverview(){
       ${can('mkt')?`<h2 style="margin-top:14px">Lượt view theo ngày đăng</h2>${barChart(daily(c.views,'views'),'var(--views)',nf)}`:''}
       ${!can('sales')&&!can('mkt')?`<h2>Checklist của tôi hôm nay</h2>${myClBox()}`:''}</div>
     <div class="grid" style="align-content:start">
+      ${isAdmin()?hrRemindPanel():''}
       ${isAdmin()?`<div class="panel"><h2>Chấm công hôm nay</h2>${todayBoard()}</div>`:''}
       <div class="panel"><h2>${isAdmin()?'Việc đang mở':'Việc của tôi'} (${myOpen.length})</h2>${myOpen.length?`<div class="list">${myOpen.slice(0,7).map(x=>{const o=x.due&&x.due<t;
         return `<div class="li"><div class="t">${esc(x.title)}<div class="small muted">${esc(staffName(x.staffId))}${x.due?' · hạn '+dmy(x.due):''}</div></div>${o?'<span class="pill bad">Quá hạn</span>':`<span class="pill">${esc(x.status)}</span>`}</div>`}).join('')}</div>`:'<div class="muted">Không còn việc nào đang mở.</div>'}</div>
@@ -1481,6 +1482,7 @@ function vHr(){
     ${pend.map(l=>`<tr><td><b>${esc(staffName(l.staffId))}</b></td><td>${esc(l.type)}</td><td>${reqWhen(l)}</td><td>${esc(l.reason)}</td>
     <td style="white-space:nowrap">${recLocked('leaves',l)?'<span class="small muted">Tháng đã chốt</span>':`<button class="btn primary" data-act="leave" data-id="${l.id}" data-st="Đã duyệt">Duyệt</button> <button class="btn danger" data-act="leave" data-id="${l.id}" data-st="Từ chối">Từ chối</button>`}</td></tr>`).join('')}</tbody></table></div>`:'<div class="muted">Không có đơn nào chờ duyệt.</div>'}
   ${quits.length?`<div class="panel warnbox" style="margin-top:12px"><b>Sắp nghỉ việc:</b> ${quits.map(l=>`${esc(staffName(l.staffId))} (làm đến ${dmy(l.from)})`).join(', ')}. Nhớ thu hồi mã PIN sau ngày cuối.</div>`:''}
+  ${(()=>{const h=hrRemindPanel();return h?h.replace('<div class="panel">','<div class="panel" style="margin-top:20px">'):''})()}
   <div class="panel" style="margin-top:20px"><h2>Chấm công hôm nay</h2>${todayBoard()}</div>
   ${phoneLog()}
   <div class="toolbar" style="margin-top:20px"><h2 style="margin:0">Bảng chấm công tháng ${ml}${lockBadge}</h2><span class="spacer"></span>
@@ -1803,6 +1805,23 @@ function attSyncPanel(){
   </div>`;
 }
 
+/* Nhắc nhở nhân sự: sinh nhật trong 7 ngày tới + hết hạn thử việc (2 tháng kể từ ngày vào làm) */
+const PROBATION_MONTHS=2,REMIND_DAYS=7;
+function addMonthsDs(ds,n){const [y,m,d]=ds.split('-').map(Number),last=new Date(y,m-1+n+1,0),dt=new Date(y,m-1+n,Math.min(d,last.getDate()));return dt.getFullYear()+'-'+pad(dt.getMonth()+1)+'-'+pad(dt.getDate());}
+const daysTo=(a,b)=>Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/864e5);
+function firstAttDay(sid){let m='';(D.attendance||[]).forEach(r=>{if(r.staffId===sid&&r.date&&(r.checkIn||r.checkOut)&&(!m||r.date<m))m=r.date;});return m;}
+function hrReminders(){const t=todayStr(),ty=+t.slice(0,4),bdays=[],prob=[],noStart=[];
+  D.staff.filter(isActive).forEach(s=>{
+    const b=String(s.birthday||'');if(/^\d{4}-\d{2}-\d{2}$/.test(b)){const md=b.slice(5)==='02-29'?'02-28':b.slice(5);let y=ty,nx=y+'-'+md;if(nx<t){y++;nx=y+'-'+md;}const d=daysTo(t,nx);if(d<=REMIND_DAYS)bdays.push({s,d,date:nx,age:y-+b.slice(0,4)});}
+    if(s.contract==='Thử việc'){const st=s.startDate||firstAttDay(s.id);if(!st){noStart.push(s);return;}const end=addMonthsDs(st,PROBATION_MONTHS),d=daysTo(t,end);if(d<=REMIND_DAYS)prob.push({s,st,est:!s.startDate,end,d});}});
+  bdays.sort((a,b)=>a.d-b.d);prob.sort((a,b)=>a.d-b.d);return {bdays,prob,noStart};}
+function hrRemindPanel(){const {bdays,prob,noStart}=hrReminders();if(!bdays.length&&!prob.length&&!noStart.length)return '';
+  const ed=s=>`<button class="btn" data-act="edit" data-col="staff" data-id="${s.id}">Sửa hồ sơ</button>`;
+  return `<div class="panel"><h2>Nhắc nhở nhân sự</h2>
+    ${bdays.length?`<div class="rp-lab">Sinh nhật ${REMIND_DAYS} ngày tới</div><div class="list">${bdays.map(o=>`<div class="li"><div class="t">${esc(o.s.name)}<div class="small muted">${fullDmy(o.date)}${o.age>0&&o.age<100?' · tròn '+o.age+' tuổi':''}${o.s.dept?' · '+esc(o.s.dept):''}</div></div>${o.d===0?'<span class="pill good">Hôm nay</span>':`<span class="pill">Còn ${o.d} ngày</span>`}</div>`).join('')}</div>`:''}
+    ${prob.length?`<div class="rp-lab" style="margin-top:12px">Hết hạn thử việc (${PROBATION_MONTHS} tháng)</div><div class="list">${prob.map(o=>`<div class="li"><div class="t">${esc(o.s.name)}<div class="small muted">Vào làm ${fullDmy(o.st)}${o.est?' (lấy theo ngày chấm công đầu tiên)':''} · hết thử việc ${fullDmy(o.end)}</div></div><span style="white-space:nowrap">${o.d<0?`<span class="pill bad">Quá hạn ${-o.d} ngày</span>`:o.d===0?'<span class="pill warn">Hôm nay</span>':`<span class="pill warn">Còn ${o.d} ngày</span>`} ${ed(o.s)}</span></div>`).join('')}</div>
+      <div class="small muted" style="margin-top:6px">Ký chính thức hoặc gia hạn xong: bấm Sửa hồ sơ, đổi Loại hợp đồng (hoặc Ngày vào làm nếu gia hạn) để tắt nhắc.</div>`:''}
+    ${noStart.length?`<div class="small muted" style="margin-top:10px">Thử việc chưa có ngày vào làm (chưa tính được hạn): ${noStart.map(s=>`<button class="linkbtn small" data-act="edit" data-col="staff" data-id="${s.id}">${esc(s.name)}</button>`).join(', ')}</div>`:''}</div>`;}
 const VIEWS={customers:vCustomers,ranking:vRanking,hr:vHr,mkt:vMkt,contents:vContents,channels:vChannels,overview:vOverview,tasks:vTasks,reports:vReports,orders:vOrders,money:vMoney,views:vViews,kpi:vKpi,staff:vStaff};
 
 /* ---------- Nhắc chấm công vào / ra (thanh nhắc đầu trang + tiêu đề tab nhấp nháy + thông báo máy tính nếu bật) ---------- */
