@@ -552,7 +552,7 @@ const FIELDS={
     {k:'commission',l:'Hoa hồng (% doanh thu)',t:'num',step:'0.1'},{k:'commissionBonus',l:'Hoa hồng khi vượt KPI doanh thu (%)',t:'num',step:'0.1'},
     {k:'kpiOrders',l:'KPI số đơn / tháng',t:'num'},{k:'kpiRevenue',l:'KPI doanh thu / tháng (₫)',t:'num'},{k:'kpiVideos',l:'KPI số video / bài / tháng',t:'num'},{k:'kpiViews',l:'KPI lượt view / tháng',t:'num'},
     {k:'phone',l:'Số điện thoại',t:'text'},{k:'startDate',l:'Ngày vào làm',t:'date'},{k:'birthday',l:'Ngày sinh',t:'date'},
-    {k:'contract',l:'Loại hợp đồng',t:'sel',o:['Thử việc','Chính thức','Cộng tác viên']},{k:'bank',l:'Ngân hàng',t:'text'},{k:'bankAccount',l:'Số tài khoản',t:'text'},
+    {k:'contract',l:'Loại hợp đồng',t:'sel',o:['Thử việc','Chính thức','Cộng tác viên']},{k:'contractEnd',l:'Ngày hết hạn hợp đồng (trống = không thời hạn / thử việc tự tính 2 tháng)',t:'date'},{k:'bank',l:'Ngân hàng',t:'text'},{k:'bankAccount',l:'Số tài khoản',t:'text'},
     {k:'note',l:'Ghi chú hồ sơ',t:'area',wide:1}],
   tasks:[{k:'title',l:'Việc cần làm',t:'text',req:1,wide:1},{k:'staffId',l:'Người phụ trách',t:'staff'},{k:'due',l:'Hạn',t:'date'},
     {k:'priority',l:'Ưu tiên',t:'sel',o:PRIORITY,d:'Trung bình'},{k:'status',l:'Trạng thái',t:'sel',o:TASK_STATUS},{k:'note',l:'Ghi chú / yêu cầu',t:'area',wide:1},{k:'report',l:'Báo cáo kết quả (người làm ghi)',t:'area',wide:1},{k:'link',l:'Link kết quả (video, bài viết, file Drive…)',t:'text',wide:1,ph:'https://…'},{k:'reviewNote',l:'Nhận xét của quản lý',t:'area',wide:1,adminOnly:1}],
@@ -1806,21 +1806,26 @@ function attSyncPanel(){
 }
 
 /* Nhắc nhở nhân sự: sinh nhật trong 7 ngày tới + hết hạn thử việc (2 tháng kể từ ngày vào làm) */
-const PROBATION_MONTHS=2,REMIND_DAYS=7;
+const PROBATION_MONTHS=2,REMIND_DAYS=7,CONTRACT_REMIND_DAYS=30;
 function addMonthsDs(ds,n){const [y,m,d]=ds.split('-').map(Number),last=new Date(y,m-1+n+1,0),dt=new Date(y,m-1+n,Math.min(d,last.getDate()));return dt.getFullYear()+'-'+pad(dt.getMonth()+1)+'-'+pad(dt.getDate());}
 const daysTo=(a,b)=>Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/864e5);
 function firstAttDay(sid){let m='';(D.attendance||[]).forEach(r=>{if(r.staffId===sid&&r.date&&(r.checkIn||r.checkOut)&&(!m||r.date<m))m=r.date;});return m;}
-function hrReminders(){const t=todayStr(),ty=+t.slice(0,4),bdays=[],prob=[],noStart=[];
+function hrReminders(){const t=todayStr(),ty=+t.slice(0,4),bdays=[],prob=[],noStart=[],exp=[];
   D.staff.filter(isActive).forEach(s=>{
     const b=String(s.birthday||'');if(/^\d{4}-\d{2}-\d{2}$/.test(b)){const md=b.slice(5)==='02-29'?'02-28':b.slice(5);let y=ty,nx=y+'-'+md;if(nx<t){y++;nx=y+'-'+md;}const d=daysTo(t,nx);if(d<=REMIND_DAYS)bdays.push({s,d,date:nx,age:y-+b.slice(0,4)});}
-    if(s.contract==='Thử việc'){const st=s.startDate||firstAttDay(s.id);if(!st){noStart.push(s);return;}const end=addMonthsDs(st,PROBATION_MONTHS),d=daysTo(t,end);if(d<=REMIND_DAYS)prob.push({s,st,est:!s.startDate,end,d});}});
-  bdays.sort((a,b)=>a.d-b.d);prob.sort((a,b)=>a.d-b.d);return {bdays,prob,noStart};}
-function hrRemindPanel(){const {bdays,prob,noStart}=hrReminders();if(!bdays.length&&!prob.length&&!noStart.length)return '';
+    const ce=/^\d{4}-\d{2}-\d{2}$/.test(String(s.contractEnd||''))?s.contractEnd:'';
+    if(s.contract==='Thử việc'){const st=s.startDate||firstAttDay(s.id);if(!st&&!ce){noStart.push(s);return;}const end=ce||addMonthsDs(st,PROBATION_MONTHS),d=daysTo(t,end);if(d<=REMIND_DAYS)prob.push({s,st,est:!s.startDate,ext:!!ce,end,d});}
+    else if(ce){const d=daysTo(t,ce);if(d<=CONTRACT_REMIND_DAYS)exp.push({s,end:ce,d});}});
+  bdays.sort((a,b)=>a.d-b.d);prob.sort((a,b)=>a.d-b.d);exp.sort((a,b)=>a.d-b.d);return {bdays,prob,noStart,exp};}
+function hrRemindPanel(){const {bdays,prob,noStart,exp}=hrReminders();if(!bdays.length&&!prob.length&&!noStart.length&&!exp.length)return '';
+  const due=d=>d<0?`<span class="pill bad">Quá hạn ${-d} ngày</span>`:d===0?'<span class="pill warn">Hôm nay</span>':`<span class="pill warn">Còn ${d} ngày</span>`;
   const ed=s=>`<button class="btn" data-act="edit" data-col="staff" data-id="${s.id}">Sửa hồ sơ</button>`;
   return `<div class="panel"><h2>Nhắc nhở nhân sự</h2>
     ${bdays.length?`<div class="rp-lab">Sinh nhật ${REMIND_DAYS} ngày tới</div><div class="list">${bdays.map(o=>`<div class="li"><div class="t">${esc(o.s.name)}<div class="small muted">${fullDmy(o.date)}${o.age>0&&o.age<100?' · tròn '+o.age+' tuổi':''}${o.s.dept?' · '+esc(o.s.dept):''}</div></div>${o.d===0?'<span class="pill good">Hôm nay</span>':`<span class="pill">Còn ${o.d} ngày</span>`}</div>`).join('')}</div>`:''}
-    ${prob.length?`<div class="rp-lab" style="margin-top:12px">Hết hạn thử việc (${PROBATION_MONTHS} tháng)</div><div class="list">${prob.map(o=>`<div class="li"><div class="t">${esc(o.s.name)}<div class="small muted">Vào làm ${fullDmy(o.st)}${o.est?' (lấy theo ngày chấm công đầu tiên)':''} · hết thử việc ${fullDmy(o.end)}</div></div><span style="white-space:nowrap">${o.d<0?`<span class="pill bad">Quá hạn ${-o.d} ngày</span>`:o.d===0?'<span class="pill warn">Hôm nay</span>':`<span class="pill warn">Còn ${o.d} ngày</span>`} ${ed(o.s)}</span></div>`).join('')}</div>
-      <div class="small muted" style="margin-top:6px">Ký chính thức hoặc gia hạn xong: bấm Sửa hồ sơ, đổi Loại hợp đồng (hoặc Ngày vào làm nếu gia hạn) để tắt nhắc.</div>`:''}
+    ${prob.length?`<div class="rp-lab" style="margin-top:12px">Hết hạn thử việc (${PROBATION_MONTHS} tháng)</div><div class="list">${prob.map(o=>`<div class="li"><div class="t">${esc(o.s.name)}<div class="small muted">${o.st?`Vào làm ${fullDmy(o.st)}${o.est?' (lấy theo ngày chấm công đầu tiên)':''} · `:''}hết thử việc ${fullDmy(o.end)}${o.ext?' (đã gia hạn)':''}</div></div><span style="white-space:nowrap">${o.d<0?`<span class="pill bad">Quá hạn ${-o.d} ngày</span>`:o.d===0?'<span class="pill warn">Hôm nay</span>':`<span class="pill warn">Còn ${o.d} ngày</span>`} ${ed(o.s)}</span></div>`).join('')}</div>
+      <div class="small muted" style="margin-top:6px">Ký chính thức hoặc gia hạn xong: bấm Sửa hồ sơ, đổi Loại hợp đồng, hoặc điền Ngày hết hạn hợp đồng mới nếu gia hạn.</div>`:''}
+    ${exp.length?`<div class="rp-lab" style="margin-top:12px">Hợp đồng sắp hết hạn (báo trước ${CONTRACT_REMIND_DAYS} ngày)</div><div class="list">${exp.map(o=>`<div class="li"><div class="t">${esc(o.s.name)}<div class="small muted">${esc(o.s.contract||'Hợp đồng')} · hết hạn ${fullDmy(o.end)}</div></div><span style="white-space:nowrap">${due(o.d)} ${ed(o.s)}</span></div>`).join('')}</div>
+      <div class="small muted" style="margin-top:6px">Gia hạn xong: bấm Sửa hồ sơ, điền Ngày hết hạn hợp đồng mới.</div>`:''}
     ${noStart.length?`<div class="small muted" style="margin-top:10px">Thử việc chưa có ngày vào làm (chưa tính được hạn): ${noStart.map(s=>`<button class="linkbtn small" data-act="edit" data-col="staff" data-id="${s.id}">${esc(s.name)}</button>`).join(', ')}</div>`:''}</div>`;}
 const VIEWS={customers:vCustomers,ranking:vRanking,hr:vHr,mkt:vMkt,contents:vContents,channels:vChannels,overview:vOverview,tasks:vTasks,reports:vReports,orders:vOrders,money:vMoney,views:vViews,kpi:vKpi,staff:vStaff};
 
