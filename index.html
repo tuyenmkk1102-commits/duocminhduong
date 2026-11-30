@@ -731,7 +731,10 @@ function autoItems(sid,d){const L=[];
   return L;}
 function rpAuto(L){return L.length?`<div class="rp-sec"><div class="rp-lab">Hệ thống tự ghi</div>${L.map(([g,xs])=>`<div class="rp-auto"><span class="tag">${esc(g)}</span><ul>${xs.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`).join('')}</div>`:'';}
 /* Đầu mục có sẵn + công việc khác: điền số hoặc chữ. Số thì đồng bộ với Checklist */
-function rpItems(r){try{const o=JSON.parse((r&&r.items)||'{}');return {tpl:Array.isArray(o.tpl)?o.tpl:[],other:Array.isArray(o.other)?o.other:[]};}catch(_){return {tpl:[],other:[]};}}
+function rpItems(r){try{const o=JSON.parse((r&&r.items)||'{}');return {tpl:Array.isArray(o.tpl)?o.tpl:[],other:Array.isArray(o.other)?o.other:[],sales:o.sales&&typeof o.sales==='object'?o.sales:null};}catch(_){return {tpl:[],other:[],sales:null};}}
+/* Nhân sự kinh doanh: có ô Doanh số + Số đơn riêng trong báo cáo ngày */
+const isSalesStaff=s=>!!s&&(s.dept==='Kinh doanh'||s.role==='Sale'||/sale/i.test(s.team||''));
+const rpSales=r=>{const x=rpItems(r).sales;return x&&(+x.revenue||+x.orders)?{revenue:+x.revenue||0,orders:+x.orders||0}:null;};
 const rpNum=v=>/^\d+([.,]\d+)?$/.test(String(v).trim());
 /* Đọc số khi tổng hợp: hiểu cả tiền gõ kiểu 4.683.719đ, 12M, 4.8tr, 500k, 1.234,5 → {val, money} */
 const rpAmt=v=>{let t=String(v==null?'':v).trim().toLowerCase().replace(/\s+/g,'');if(!t)return null;let money=false,mul=1;
@@ -747,13 +750,14 @@ const rpAmt=v=>{let t=String(v==null?'':v).trim().toLowerCase().replace(/\s+/g,'
 function rpTplRows(sid,d,r){const saved=rpItems(r).tpl,items=(D.cltpl||[]).filter(i=>i.staffId===sid).sort((a,b)=>(+a.order||0)-(+b.order||0));
   const val=(id,s)=>{const l=(D.clog||[]).find(x=>x.itemId===id&&x.date===d&&x.staffId===sid),t=s?String(s.val==null?'':s.val):'';return t&&!rpNum(t)?t:l?(+l.qty?String(l.qty):''):t;};
   return [...items.map(i=>({id:i.id,name:i.name,val:val(i.id,saved.find(s=>s.id===i.id))})),...saved.filter(s=>!items.some(i=>i.id===s.id)).map(s=>({id:s.id,name:s.name,val:val(s.id,s)}))];}
-function rpWork(r){if(!r||!r.items)return '';const line=x=>`<div class="rpi-line"><span>${esc(x.name)}</span><b>${esc(x.val)}</b></div>`,tpl=rpTplRows(r.staffId,r.date,r).filter(x=>x.val!==''),other=rpItems(r).other;
+function rpWork(r){if(!r||!r.items)return '';const sl=rpSales(r),slH=sl?`<div class="rp-sec"><div class="rp-lab">Doanh số</div><div class="rpi-line"><span>Doanh số chốt</span><b>${vnd(sl.revenue)}</b></div><div class="rpi-line"><span>Số đơn chốt</span><b>${nf(sl.orders)}</b></div></div>`:'';const line=x=>`<div class="rpi-line"><span>${esc(x.name)}</span><b>${esc(x.val)}</b></div>`,tpl=rpTplRows(r.staffId,r.date,r).filter(x=>x.val!==''),other=rpItems(r).other;
   const nums=tpl.filter(x=>rpNum(x.val)),tot=nums.reduce((t,x)=>t+Number(String(x.val).replace(',','.')),0);
-  return `${tpl.length?`<div class="rp-sec"><div class="rp-lab">Đầu mục công việc${nums.length?` <span class="pill good">Tổng ${nf(tot)}</span>`:''}</div>${tpl.map(line).join('')}</div>`:''}${other.length?`<div class="rp-sec"><div class="rp-lab">Công việc khác</div>${other.map(line).join('')}</div>`:''}`;}
+  return slH+`${tpl.length?`<div class="rp-sec"><div class="rp-lab">Đầu mục công việc${nums.length?` <span class="pill good">Tổng ${nf(tot)}</span>`:''}</div>${tpl.map(line).join('')}</div>`:''}${other.length?`<div class="rp-sec"><div class="rp-lab">Công việc khác</div>${other.map(line).join('')}</div>`:''}`;}
 function rpCollect(){const box=document.getElementById('rp-items');if(!box)return null;
   const tpl=[...box.querySelectorAll('[data-tid]')].map(i=>({id:i.dataset.tid,name:i.dataset.tname,val:i.value.trim()}));
   const other=[...box.querySelectorAll('[data-other]')].map(x=>({name:x.querySelector('.rpi-nm').value.trim(),val:x.querySelector('.rpi-val').value.trim()})).filter(x=>x.name||x.val);
-  return {tpl,other};}
+  const sr=document.getElementById('rp-rev'),so=document.getElementById('rp-ord'),ra=sr?rpAmt(sr.value):null,sales=sr?{revenue:ra?ra.val:0,orders:+String(so&&so.value||'').replace(/\D/g,'')||0}:null;
+  return sales&&(sales.revenue||sales.orders)?{tpl,other,sales}:{tpl,other};}
 function rpBlock(r,ts,au){
   return `${rpWork(r)}${r&&r.done?`<div class="rp-sec"><div class="rp-lab">Kết quả công việc</div><div class="rp-txt">${esc(r.done)}</div></div>`:''}${ts.length?`<div class="rp-sec"><div class="rp-lab">Việc được giao đã hoàn thành <span class="pill good">${ts.length}</span></div>${rpTasks(ts)}</div>`:''}${rpAuto(au||[])}
     ${r&&r.plan?`<div class="rp-sec"><div class="rp-lab">Ngày mai</div><div class="rp-txt">${esc(r.plan)}</div></div>`:''}
@@ -777,7 +781,8 @@ function rpMonthOf(s,p){
   const add=(m,k,name,val,d)=>{const o=m.get(k)||{name,tot:0,nums:0,days:0,texts:[],money:false},v=String(val==null?'':val).trim(),a=rpAmt(v);if(a){o.tot+=a.val;o.nums++;if(a.money)o.money=true;if(!rpNum(v))o.texts.push(dmy(d)+': '+v);}else if(v)o.texts.push(dmy(d)+': '+v);o.days++;m.set(k,o);};
   dates.forEach(d=>{const r=reps.find(x=>x.date===d);rpTplRows(s.id,d,r&&r.items?r:null).filter(x=>x.val!=='').forEach(x=>add(items,x.id,x.name,x.val,d));
     rpItems(r).other.forEach(x=>add(others,String(x.name).trim().toLowerCase(),x.name,x.val,d));});
-  return {s,need:need.length,sent:reps.filter(r=>need.includes(r.date)).length,late:reps.filter(rpLate).length,items:[...items.values()],others:[...others.values()],tot:[...items.values()].filter(o=>!o.money).reduce((a,o)=>a+o.tot,0),
+  const salesDays=reps.map(r=>({d:r.date,x:rpSales(r)})).filter(o=>o.x).sort((a,b)=>a.d<b.d?-1:1),sales=salesDays.length?{revenue:salesDays.reduce((a,o)=>a+o.x.revenue,0),orders:salesDays.reduce((a,o)=>a+o.x.orders,0),days:salesDays}:null;
+  return {s,sales,need:need.length,sent:reps.filter(r=>need.includes(r.date)).length,late:reps.filter(rpLate).length,items:[...items.values()],others:[...others.values()],tot:[...items.values()].filter(o=>!o.money).reduce((a,o)=>a+o.tot,0),
     taskList:D.tasks.filter(x=>x.staffId===s.id&&doneDay(x)>=p.from&&doneDay(x)<=p.to).map(x=>({title:x.title,d:doneDay(x),report:x.report||''})).sort((a,b)=>a.d<b.d?-1:1),
     tasks:D.tasks.filter(x=>x.staffId===s.id&&doneDay(x)>=p.from&&doneDay(x)<=p.to).length,issues:reps.filter(r=>r.issue).map(r=>dmy(r.date)+': '+r.issue),olds:reps.filter(r=>r.done).map(r=>dmy(r.date)+': '+r.done)};}
 function rpMonthList(){const p=PER(),f=(S.f.reports||{}).staff;return D.staff.filter(s=>isActive(s)&&s.role!=='Quản lý'&&(!f||s.id===f)).map(s=>rpMonthOf(s,p));}
@@ -785,24 +790,27 @@ function rpMonth(){const p=PER(),list=rpMonthList(),row=o=>`<div class="rpi-line
   return `${tabs('rpm',RPM_TABS,'day')}<div class="toolbar">${staffFilter('reports')}<span class="muted">Từ ${fullDmy(p.from)} đến ${fullDmy(p.to)}</span><span class="spacer"></span>${perHint()}<button class="btn primary" data-act="rpexp">Xuất Excel</button></div>
   <div class="rp-grid">${list.map(m=>`<div class="panel rp-card"><div class="rp-head"><div><b>${esc(m.s.name)}</b><div class="small muted">${esc(m.s.team||m.s.dept||'')}</div></div><span class="spacer"></span><span class="pill ${m.sent>=m.need?'good':'warn'}">Nộp ${m.sent}/${m.need}</span></div>
     <div class="small muted">${m.late} lần nộp muộn · ${m.tasks} việc được giao đã xong</div>
+    ${m.sales?`<div class="rp-sec"><div class="rp-lab">Doanh số tự báo cáo <span class="pill good">${vnd(m.sales.revenue)}</span></div><div class="rpi-line"><span>Tổng doanh số</span><b>${vnd(m.sales.revenue)}</b></div><div class="rpi-line"><span>Tổng số đơn</span><b>${nf(m.sales.orders)}</b></div><div class="rpi-line"><span>Trung bình / ngày báo cáo</span><span>${vnd(Math.round(m.sales.revenue/m.sales.days.length))}</span></div><div class="small muted">${m.sales.days.map(o=>`${dmy(o.d)}: ${short(o.x.revenue)} · ${nf(o.x.orders)} đơn`).join('<br>')}</div></div>`:''}
     ${m.items.length?`<div class="rp-sec"><div class="rp-lab">Đầu mục công việc <span class="pill good">Tổng ${nf(m.tot)}</span></div>${m.items.map(row).join('')}</div>`:''}
     ${m.others.length?`<div class="rp-sec"><div class="rp-lab">Công việc khác</div>${m.others.map(row).join('')}</div>`:''}
     ${m.olds.length?`<div class="rp-sec"><div class="rp-lab">Kết quả công việc</div><div class="rp-txt">${esc(m.olds.join('\n'))}</div></div>`:''}
     ${m.taskList.length?`<div class="rp-sec"><div class="rp-lab">Việc được giao đã xong <span class="pill good">${m.taskList.length}</span></div>${m.taskList.map(x=>`<div class="rpi-line"><span>${esc(x.title)}${x.report?`<div class="small muted">${esc(x.report)}</div>`:''}</span><span class="small muted" style="white-space:nowrap">${dmy(x.d)}</span></div>`).join('')}</div>`:''}
     ${m.issues.length?`<div class="rp-sec rp-issue"><div class="rp-lab">Vướng mắc đã báo</div><div class="rp-txt">${esc(m.issues.join('\n'))}</div></div>`:''}
-    ${!m.items.length&&!m.others.length&&!m.olds.length&&!m.taskList.length?'<div class="muted small" style="margin-top:8px">Chưa có số liệu trong kỳ này.</div>':''}</div>`).join('')}</div>`;}
+    ${!m.sales&&!m.items.length&&!m.others.length&&!m.olds.length&&!m.taskList.length?'<div class="muted small" style="margin-top:8px">Chưa có số liệu trong kỳ này.</div>':''}</div>`).join('')}</div>`;}
 function rpExport(){const p=PER(),list=rpMonthList(),wb=XW.book(),range=`Từ ${fullDmy(p.from)} đến ${fullDmy(p.to)}`;
   const box={border:1},num={border:1,h:'right'},wrap={border:1,wrap:1},head={b:1,fill:'D9D9D9',border:1,h:'center',wrap:1},sec={b:1,fill:'EBEED8',border:1};
-  const ws=wb.sheet('Tổng hợp');[28,18,11,10,10,14,14].forEach((w,i)=>ws.width(i,w));
-  ws.merge(0,0,0,6,'TỔNG HỢP BÁO CÁO CÔNG VIỆC',{b:1,sz:15,h:'center'}).height(0,30);ws.merge(1,0,1,6,range,{i:1,h:'center'});
-  ['Nhân sự','Team / phòng','Cần nộp','Đã nộp','Nộp muộn','Tổng đầu mục','Việc giao đã xong'].forEach((t,i)=>ws.set(3,i,t,head));ws.height(3,30);
-  list.forEach((m,i)=>{const r=4+i;[m.s.name,m.s.team||m.s.dept||'',m.need,m.sent,m.late,m.tot,m.tasks].forEach((v,c)=>ws.set(r,c,v,c<2?box:num));});
+  const ws=wb.sheet('Tổng hợp');[28,18,11,10,10,14,14,16,10].forEach((w,i)=>ws.width(i,w));
+  ws.merge(0,0,0,8,'TỔNG HỢP BÁO CÁO CÔNG VIỆC',{b:1,sz:15,h:'center'}).height(0,30);ws.merge(1,0,1,8,range,{i:1,h:'center'});
+  ['Nhân sự','Team / phòng','Cần nộp','Đã nộp','Nộp muộn','Tổng đầu mục','Việc giao đã xong','Doanh số tự báo cáo (₫)','Số đơn'].forEach((t,i)=>ws.set(3,i,t,head));ws.height(3,30);
+  const money={...num,nf:'#,##0'};list.forEach((m,i)=>{const r=4+i;[m.s.name,m.s.team||m.s.dept||'',m.need,m.sent,m.late,m.tot,m.tasks,m.sales?m.sales.revenue:'',m.sales?m.sales.orders:''].forEach((v,c)=>ws.set(r,c,v,c<2?box:c===7?money:num));});
+  {const sl=list.filter(m=>m.sales);if(sl.length){const r=4+list.length;ws.set(r,0,'TỔNG DOANH SỐ',{...box,b:1});for(let c=1;c<7;c++)ws.set(r,c,'',box);ws.set(r,7,sl.reduce((a,m)=>a+m.sales.revenue,0),{...money,b:1});ws.set(r,8,sl.reduce((a,m)=>a+m.sales.orders,0),{...num,b:1});}}
   rpDaily(wb,list,p,range,{box,num,head,sec});
   rpJournal(wb,list,p,range,{box,wrap,head,sec});
   list.forEach(m=>{const w=wb.sheet(m.s.name);[38,15,10,50].forEach((x,i)=>w.width(i,x));
     w.merge(0,0,0,3,'BÁO CÁO CÔNG VIỆC: '+m.s.name,{b:1,sz:14,h:'center'}).height(0,28);w.merge(1,0,1,3,`${range} · Nộp ${m.sent}/${m.need} · ${m.late} lần muộn · ${m.tasks} việc giao đã xong`,{i:1,h:'center'});
     let r=3;const block=(title,rows)=>{if(!rows.length)return;w.merge(r,0,r,3,title,sec);r++;['Công việc','Tổng số','Số ngày','Ghi chú theo ngày'].forEach((t,i)=>w.set(r,i,t,head));r++;
       rows.forEach(o=>{w.set(r,0,o.name,wrap);w.set(r,1,o.nums?o.tot:'',o.money?{...num,nf:'#,##0'}:num);w.set(r,2,o.days,num);w.set(r,3,o.texts.join('\n'),wrap);r++;});r++;};
+    if(m.sales){w.merge(r,0,r,3,'DOANH SỐ TỰ BÁO CÁO',sec);r++;['Ngày','Doanh số (₫)','Số đơn',''].forEach((t,i)=>w.set(r,i,t,head));r++;m.sales.days.forEach(o=>{w.set(r,0,fullDmy(o.d),box);w.set(r,1,o.x.revenue,{...num,nf:'#,##0'});w.set(r,2,o.x.orders,num);w.set(r,3,'',box);r++;});w.set(r,0,'TỔNG',{...box,b:1});w.set(r,1,m.sales.revenue,{...num,nf:'#,##0',b:1});w.set(r,2,m.sales.orders,{...num,b:1});w.set(r,3,'',box);r+=2;}
     block('ĐẦU MỤC CÔNG VIỆC',m.items);block('CÔNG VIỆC KHÁC',m.others);
     if(m.olds.length){w.merge(r,0,r,3,'KẾT QUẢ CÔNG VIỆC',sec);r++;m.olds.forEach(x=>{w.merge(r,0,r,3,x,wrap);r++;});r++;}
     if(m.taskList.length){w.merge(r,0,r,3,'VIỆC ĐƯỢC GIAO ĐÃ XONG',sec);r++;['Việc','Ngày xong','','Báo cáo kết quả'].forEach((t,i)=>w.set(r,i,t,head));r++;m.taskList.forEach(x=>{w.set(r,0,x.title,wrap);w.set(r,1,fullDmy(x.d),box);w.set(r,2,'',box);w.set(r,3,x.report,wrap);r++;});r++;}
@@ -816,6 +824,7 @@ function rpDaily(wb,list,p,range,st){const w=wb.sheet('Chi tiết theo ngày'),t
   let r=3;list.forEach(m=>{const sid=m.s.id,rows=new Map();
     days.forEach((d,i)=>{const rep=D.reports.find(x=>x.staffId===sid&&x.date===d);
       const put=(k,name,val)=>{const v=String(val==null?'':val).trim();if(!v)return;const o=rows.get(k)||{name,vals:{},nv:{},tot:0,n:0,money:false},a=rpAmt(v);o.vals[i]=v;if(a){o.nv[i]=a.val;o.tot+=a.val;o.n++;if(a.money)o.money=true;}rows.set(k,o);};
+      {const sl=rpSales(rep);if(sl){if(sl.revenue)put('#rev','DOANH SỐ',sl.revenue+'đ');if(sl.orders)put('#ord','SỐ ĐƠN CHỐT',String(sl.orders));}}
       rpTplRows(sid,d,rep&&rep.items?rep:null).forEach(x=>put('t'+x.id,x.name,x.val));
       rpItems(rep).other.forEach(x=>put('o'+String(x.name).trim().toLowerCase(),x.name,String(x.val==null?'':x.val).trim()||'✓'));});
     w.merge(r,0,r,N+2,`${m.s.name}${m.s.team||m.s.dept?' · '+(m.s.team||m.s.dept):''} — nộp báo cáo ${m.sent}/${m.need} ngày`,st.sec);r++;
@@ -829,6 +838,7 @@ function rpJournal(wb,list,p,range,st){const w=wb.sheet('Nhật ký tháng'),t=t
   let r=3;list.forEach(m=>{const sid=m.s.id;w.merge(r,0,r,2,`${m.s.name}${m.s.team||m.s.dept?' · '+(m.s.team||m.s.dept):''} — nộp ${m.sent}/${m.need} ngày`,st.sec);r++;
     ['Ngày','Loại','Nội dung'].forEach((x,i)=>w.set(r,i,x,st.head));r++;let any=false;
     for(let d=p.from;d<=to;d=addDays(d,1)){const rep=D.reports.find(x=>x.staffId===sid&&x.date===d),L=[];
+      {const sl=rpSales(rep);if(sl)L.push(['Doanh số',vnd(sl.revenue)+' · '+nf(sl.orders)+' đơn']);}
       rpTplRows(sid,d,rep&&rep.items?rep:null).filter(x=>x.val!=='').forEach(x=>L.push(['Đầu mục',x.name+': '+x.val]));
       rpItems(rep).other.forEach(x=>L.push(['Công việc khác',x.name+(String(x.val==null?'':x.val).trim()?': '+x.val:'')]));
       if(rep&&rep.done)L.push(['Kết quả công việc',rep.done]);
@@ -2091,7 +2101,7 @@ document.getElementById('form').addEventListener('submit',async e=>{
   if(col==='tasks'){const old=id&&D.tasks.find(x=>x.id===id);obj.doneAt=obj.status==='Xong'?((old&&old.status==='Xong'&&old.doneAt)||todayStr()):'';}
   if(col==='reports'){const it=rpCollect();
     if(it){if(it.other.some(x=>!x.name)){formErr('Công việc khác: nhập tên việc cho dòng đã điền số lượng.');return;}obj.items=JSON.stringify(it);}
-    if(!obj.done&&!obj.plan&&!obj.issue&&!(it&&(it.other.length||it.tpl.some(x=>x.val)))){formErr('Điền ít nhất một đầu mục, công việc khác, kết quả công việc, ngày mai làm gì hoặc vướng mắc.');return;}}
+    if(!obj.done&&!obj.plan&&!obj.issue&&!(it&&(it.sales||it.other.length||it.tpl.some(x=>x.val)))){formErr('Điền ít nhất một đầu mục, công việc khác, kết quả công việc, ngày mai làm gì hoặc vướng mắc.');return;}}
   if(col==='shifts'&&obj.end<=obj.start){formErr('Giờ ra phải sau giờ vào.');return;}
   if(col==='staff'){obj.username=String(obj.username||'').toLowerCase();if(String(obj.pin).length<4){formErr('Mật khẩu tối thiểu 4 ký tự.');return;}
     if(!/^[a-z0-9._@-]{3,40}$/.test(obj.username)){formErr('Tên đăng nhập chỉ gồm chữ không dấu, số, dấu chấm, gạch dưới (3–40 ký tự).');return;}
@@ -2300,6 +2310,11 @@ const FORM_HOOKS={
     const oth=(x={})=>`<div class="rpi-row" data-other><input class="rpi-nm" aria-label="Tên việc" placeholder="Tên việc" value="${esc(x.name||'')}"${ro}><input class="rpi-val" aria-label="Số lượng" placeholder="Số / chữ" value="${esc(x.val==null?'':x.val)}"${ro}>${can?'<button type="button" class="iconbtn" data-rpdel aria-label="Xóa dòng">✕</button>':''}</div>`;
     it.innerHTML=`<div class="rp-lab">Đầu mục công việc</div><div id="rp-tpl"></div>${can?'<div class="rpi-row"><input class="rpi-nm" id="rp-newtpl" aria-label="Tên đầu mục mới" placeholder="Tên đầu mục mới (hiện sẵn mỗi ngày)"><button type="button" class="btn" id="rp-addtpl">+ Thêm đầu mục</button></div>':''}<div class="rp-lab" style="margin-top:12px">Công việc khác</div><div id="rp-other">${rpItems(rec).other.map(oth).join('')}</div>${can?'<button type="button" class="btn" id="rp-addother" style="margin-top:6px">+ Thêm việc khác</button>':''}`;
     w.insertBefore(it,plan);
+    {const sb=document.createElement('div');sb.className='fld wide';sb.id='rp-salesbox';const sv=rpItems(rec).sales||{};
+      sb.innerHTML=`<div class="rp-lab">Doanh số hôm nay (phòng Kinh doanh)</div><div class="rpi-row"><label class="rpi-name" for="rp-rev">Doanh số chốt (₫)</label><input class="rpi-val" id="rp-rev" inputmode="numeric" placeholder="VD: 4.683.719" value="${sv.revenue?nf(sv.revenue):''}"${ro} style="min-width:140px"></div><div class="rpi-row"><label class="rpi-name" for="rp-ord">Số đơn chốt</label><input class="rpi-val" id="rp-ord" inputmode="numeric" placeholder="VD: 12" value="${sv.orders||''}"${ro}></div><div class="small muted" id="rp-revtxt" style="margin-top:4px"></div>`;
+      w.insertBefore(sb,it);const rv=sb.querySelector('#rp-rev'),tx=sb.querySelector('#rp-revtxt');
+      const fmt=()=>{const a=rpAmt(rv.value);tx.textContent=rv.value.trim()?(a?'= '+vnd(a.val):'Chưa đọc được số tiền, gõ VD: 4683719, 4.683.719 hoặc 4,7tr'):'';};rv.addEventListener('input',fmt);rv.addEventListener('blur',()=>{const a=rpAmt(rv.value);if(a)rv.value=nf(a.val);fmt();});fmt();
+      const showS=()=>{const se=document.getElementById('f_staffId'),st=D.staff.find(x=>x.id===((se&&se.value)||sid));sb.hidden=!(isSalesStaff(st)||rpSales(rec));};showS();const se=document.getElementById('f_staffId');se&&se.addEventListener('change',showS);}
     let drawn='';const who=()=>{const de=document.getElementById('f_date'),se=document.getElementById('f_staffId');return [(de&&de.value)||d,(se&&se.value)||sid];};
     const draw=()=>{const [dd,ss]=who(),key=dd+'|'+ss,same=rec&&rec.date===dd&&rec.staffId===ss,rows=rpTplRows(ss,dd,same?rec:null),keep={};
       if(key===drawn)it.querySelectorAll('[data-tid]').forEach(i=>keep[i.dataset.tid]=i.value);drawn=key;
